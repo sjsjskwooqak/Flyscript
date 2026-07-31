@@ -1,0 +1,396 @@
+--[[
+    Fly Script com Senha
+    Version: 1.0.0
+--]]
+
+local CONFIG = {
+    SENHA_CORRETA = "1",
+    DEBUG_MODE = false,
+    FLY_SPEED = 50,
+    MAX_HEIGHT = 500,
+    COLORS = {
+        PRIMARY = Color3.fromRGB(0, 120, 215),
+        SECONDARY = Color3.fromRGB(35, 35, 40),
+        TEXT = Color3.fromRGB(255, 255, 255),
+        ERROR = Color3.fromRGB(255, 50, 50),
+        SUCCESS = Color3.fromRGB(50, 255, 100),
+    },
+}
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local LocalPlayer = Players.LocalPlayer
+local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local Humanoid = Character:FindFirstChildOfClass("Humanoid")
+local RootPart = Character:FindFirstChild("HumanoidRootPart")
+
+local IsFlyActive = false
+local IsAuthorized = false
+local Connections = {}
+local FlyConnection = nil
+
+local function DebugPrint(message)
+    if CONFIG.DEBUG_MODE then
+        print(`[DEBUG] {message}`)
+    end
+end
+
+local function Notify(message, duration)
+    duration = duration or 5
+    game.StarterGui:SetCore("SendNotification", {
+        Title = "🔐 Fly Script",
+        Content = message,
+        Duration = duration,
+    })
+end
+
+local function ValidateCharacter()
+    if not Character or not Character.Parent then
+        Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+        Humanoid = Character:FindFirstChildOfClass("Humanoid")
+        RootPart = Character:FindFirstChild("HumanoidRootPart")
+        return Humanoid ~= nil and RootPart ~= nil
+    end
+    return true
+end
+
+local function Cleanup()
+    if FlyConnection then
+        FlyConnection:Disconnect()
+        FlyConnection = nil
+    end
+    for _, connection in pairs(Connections) do
+        if connection and connection.Disconnect then
+            connection:Disconnect()
+        end
+    end
+    Connections = {}
+end
+
+local function VerifyPassword(inputPassword)
+    if inputPassword == CONFIG.SENHA_CORRETA then
+        IsAuthorized = true
+        return true
+    else
+        IsAuthorized = false
+        return false
+    end
+end
+
+local function StartFly()
+    if not ValidateCharacter() then
+        Notify("❌ Erro: Personagem não encontrado!")
+        return
+    end
+    
+    IsFlyActive = true
+    Humanoid.PlatformStand = true
+    
+    FlyConnection = RunService.Heartbeat:Connect(function()
+        if not IsFlyActive or not RootPart or not Character or not Character.Parent then
+            return
+        end
+        
+        local moveDirection = Vector3.new(0, 0, 0)
+        
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+            moveDirection = moveDirection + RootPart.CFrame.LookVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+            moveDirection = moveDirection - RootPart.CFrame.LookVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+            moveDirection = moveDirection - RootPart.CFrame.RightVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+            moveDirection = moveDirection + RootPart.CFrame.RightVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+            moveDirection = moveDirection + Vector3.new(0, 1, 0)
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+            moveDirection = moveDirection - Vector3.new(0, 1, 0)
+        end
+        
+        if moveDirection.Magnitude > 0 then
+            moveDirection = moveDirection.Unit
+            RootPart.Velocity = moveDirection * CONFIG.FLY_SPEED
+        else
+            RootPart.Velocity = Vector3.new(0, 0, 0)
+        end
+        
+        if RootPart.Position.Y > CONFIG.MAX_HEIGHT then
+            RootPart.CFrame = CFrame.new(RootPart.Position.X, CONFIG.MAX_HEIGHT, RootPart.Position.Z)
+        end
+    end)
+    
+    Notify("✅ Fly ativado!")
+end
+
+local function StopFly()
+    IsFlyActive = false
+    Cleanup()
+    
+    if Humanoid and Humanoid.Parent then
+        Humanoid.PlatformStand = false
+    end
+    
+    if RootPart and RootPart.Parent then
+        RootPart.Velocity = Vector3.new(0, 0, 0)
+    end
+    
+    Notify("🛑 Fly desativado!")
+end
+
+local function ToggleFly()
+    if IsFlyActive then
+        StopFly()
+    else
+        StartFly()
+    end
+end
+
+local PasswordGui = nil
+local MainGui = nil
+
+local function CreatePasswordGUI()
+    local ScreenGui = Instance.new("ScreenGui")
+    ScreenGui.Name = "PasswordGUI"
+    ScreenGui.ResetOnSpawn = false
+    ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+    
+    local MainFrame = Instance.new("Frame")
+    MainFrame.Name = "MainFrame"
+    MainFrame.Size = UDim2.new(0, 350, 0, 250)
+    MainFrame.Position = UDim2.new(0.5, -175, 0.5, -125)
+    MainFrame.BackgroundColor3 = CONFIG.COLORS.SECONDARY
+    MainFrame.BorderSizePixel = 0
+    MainFrame.Parent = ScreenGui
+    
+    local Title = Instance.new("TextLabel")
+    Title.Name = "Title"
+    Title.Size = UDim2.new(1, 0, 0, 50)
+    Title.BackgroundColor3 = CONFIG.COLORS.PRIMARY
+    Title.BorderSizePixel = 0
+    Title.Text = "🔐 Fly Script - Autenticação"
+    Title.TextColor3 = CONFIG.COLORS.TEXT
+    Title.TextSize = 20
+    Title.Font = Enum.Font.GothamBold
+    Title.Parent = MainFrame
+    
+    local InstructionLabel = Instance.new("TextLabel")
+    InstructionLabel.Name = "InstructionLabel"
+    InstructionLabel.Size = UDim2.new(0.9, 0, 0, 40)
+    InstructionLabel.Position = UDim2.new(0.05, 0, 0.25, 0)
+    InstructionLabel.BackgroundTransparency = 1
+    InstructionLabel.Text = "Digite a senha para acessar o Fly:"
+    InstructionLabel.TextColor3 = CONFIG.COLORS.TEXT
+    InstructionLabel.TextSize = 16
+    InstructionLabel.Font = Enum.Font.Gotham
+    InstructionLabel.Parent = MainFrame
+    
+    local PasswordBox = Instance.new("TextBox")
+    PasswordBox.Name = "PasswordBox"
+    PasswordBox.Size = UDim2.new(0.8, 0, 0, 40)
+    PasswordBox.Position = UDim2.new(0.1, 0, 0.4, 0)
+    PasswordBox.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+    PasswordBox.BorderSizePixel = 0
+    PasswordBox.PlaceholderText = "Senha..."
+    PasswordBox.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
+    PasswordBox.Text = ""
+    PasswordBox.TextColor3 = CONFIG.COLORS.TEXT
+    PasswordBox.TextSize = 18
+    PasswordBox.Font = Enum.Font.GothamBold
+    PasswordBox.ClearTextOnFocus = false
+    PasswordBox.TextXAlignment = Enum.TextXAlignment.Center
+    PasswordBox.Parent = MainFrame
+    
+    local ConfirmButton = Instance.new("TextButton")
+    ConfirmButton.Name = "ConfirmButton"
+    ConfirmButton.Size = UDim2.new(0.8, 0, 0, 45)
+    ConfirmButton.Position = UDim2.new(0.1, 0, 0.6, 0)
+    ConfirmButton.BackgroundColor3 = CONFIG.COLORS.PRIMARY
+    ConfirmButton.BorderSizePixel = 0
+    ConfirmButton.Text = "🔓 ENTRAR"
+    ConfirmButton.TextColor3 = CONFIG.COLORS.TEXT
+    ConfirmButton.TextSize = 18
+    ConfirmButton.Font = Enum.Font.GothamBold
+    ConfirmButton.Parent = MainFrame
+    
+    local ErrorLabel = Instance.new("TextLabel")
+    ErrorLabel.Name = "ErrorLabel"
+    ErrorLabel.Size = UDim2.new(0.9, 0, 0, 30)
+    ErrorLabel.Position = UDim2.new(0.05, 0, 0.75, 0)
+    ErrorLabel.BackgroundTransparency = 1
+    ErrorLabel.Text = ""
+    ErrorLabel.TextColor3 = CONFIG.COLORS.ERROR
+    ErrorLabel.TextSize = 14
+    ErrorLabel.Font = Enum.Font.GothamBold
+    ErrorLabel.Parent = MainFrame
+    
+    local function CheckPassword()
+        local input = PasswordBox.Text
+        
+        if VerifyPassword(input) then
+            ErrorLabel.Text = "✅ Acesso permitido!"
+            ErrorLabel.TextColor3 = CONFIG.COLORS.SUCCESS
+            task.wait(1)
+            if PasswordGui then PasswordGui:Destroy() end
+            CreateMainGUI()
+            Notify("🎉 Autenticação bem-sucedida!")
+        else
+            ErrorLabel.Text = "❌ Senha incorreta!"
+            PasswordBox.Text = ""
+            local tweenInfo = TweenInfo.new(0.1, Enum.EasingStyle.Quad)
+            for i = 1, 3 do
+                TweenService:Create(MainFrame, tweenInfo, {Position = UDim2.new(0.5, -180, 0.5, -125)}):Play()
+                task.wait(0.05)
+                TweenService:Create(MainFrame, tweenInfo, {Position = UDim2.new(0.5, -170, 0.5, -125)}):Play()
+                task.wait(0.05)
+            end
+            TweenService:Create(MainFrame, tweenInfo, {Position = UDim2.new(0.5, -175, 0.5, -125)}):Play()
+        end
+    end
+    
+    ConfirmButton.MouseButton1Click:Connect(CheckPassword)
+    PasswordBox.FocusLost:Connect(function(enterPressed)
+        if enterPressed then
+            CheckPassword()
+        end
+    end)
+    
+    return ScreenGui
+end
+
+local function CreateMainGUI()
+    local ScreenGui = Instance.new("ScreenGui")
+    ScreenGui.Name = "FlyMenuGUI"
+    ScreenGui.ResetOnSpawn = false
+    ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+    
+    local MainFrame = Instance.new("Frame")
+    MainFrame.Name = "MainFrame"
+    MainFrame.Size = UDim2.new(0, 320, 0, 280)
+    MainFrame.Position = UDim2.new(0.5, -160, 0.5, -140)
+    MainFrame.BackgroundColor3 = CONFIG.COLORS.SECONDARY
+    MainFrame.BorderSizePixel = 0
+    MainFrame.Parent = ScreenGui
+    
+    local Title = Instance.new("TextLabel")
+    Title.Name = "Title"
+    Title.Size = UDim2.new(1, 0, 0, 50)
+    Title.BackgroundColor3 = CONFIG.COLORS.PRIMARY
+    Title.BorderSizePixel = 0
+    Title.Text = "🚀 Fly Script"
+    Title.TextColor3 = CONFIG.COLORS.TEXT
+    Title.TextSize = 20
+    Title.Font = Enum.Font.GothamBold
+    Title.Parent = MainFrame
+    
+    local ToggleButton = Instance.new("TextButton")
+    ToggleButton.Name = "ToggleButton"
+    ToggleButton.Size = UDim2.new(0.85, 0, 0, 50)
+    ToggleButton.Position = UDim2.new(0.075, 0, 0.25, 0)
+    ToggleButton.BackgroundColor3 = CONFIG.COLORS.PRIMARY
+    ToggleButton.BorderSizePixel = 0
+    ToggleButton.Text = "✈️ ATIVAR FLY"
+    ToggleButton.TextColor3 = CONFIG.COLORS.TEXT
+    ToggleButton.TextSize = 18
+    ToggleButton.Font = Enum.Font.GothamBold
+    ToggleButton.Parent = MainFrame
+    
+    ToggleButton.MouseButton1Click:Connect(function()
+        ToggleFly()
+        ToggleButton.Text = IsFlyActive and "⏹️ DESATIVAR FLY" or "✈️ ATIVAR FLY"
+        ToggleButton.BackgroundColor3 = IsFlyActive and Color3.fromRGB(200, 50, 50) or CONFIG.COLORS.PRIMARY
+    end)
+    
+    local StatusLabel = Instance.new("TextLabel")
+    StatusLabel.Name = "StatusLabel"
+    StatusLabel.Size = UDim2.new(0.85, 0, 0, 35)
+    StatusLabel.Position = UDim2.new(0.075, 0, 0.45, 0)
+    StatusLabel.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
+    StatusLabel.BorderSizePixel = 0
+    StatusLabel.Text = "Status: ⏹️ Desativado"
+    StatusLabel.TextColor3 = CONFIG.COLORS.TEXT
+    StatusLabel.TextSize = 16
+    StatusLabel.Font = Enum.Font.Gotham
+    StatusLabel.Parent = MainFrame
+    
+    local function UpdateStatus()
+        while ScreenGui and ScreenGui.Parent do
+            task.wait(0.3)
+            if StatusLabel and StatusLabel.Parent then
+                StatusLabel.Text = IsFlyActive and "Status: ✅ ATIVADO" or "Status: ⏹️ Desativado"
+                StatusLabel.BackgroundColor3 = IsFlyActive and Color3.fromRGB(50, 150, 50) or Color3.fromRGB(45, 45, 50)
+            else
+                break
+            end
+        end
+    end
+    
+    task.spawn(UpdateStatus)
+    
+    local CloseButton = Instance.new("TextButton")
+    CloseButton.Name = "CloseButton"
+    CloseButton.Size = UDim2.new(0.3, 0, 0, 35)
+    CloseButton.Position = UDim2.new(0.075, 0, 0.75, 0)
+    CloseButton.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+    CloseButton.BorderSizePixel = 0
+    CloseButton.Text = "❌ FECHAR"
+    CloseButton.TextColor3 = CONFIG.COLORS.TEXT
+    CloseButton.TextSize = 14
+    CloseButton.Font = Enum.Font.GothamBold
+    CloseButton.Parent = MainFrame
+    
+    CloseButton.MouseButton1Click:Connect(function()
+        ScreenGui:Destroy()
+        Notify("👋 Menu fechado!")
+    end)
+    
+    local InstructionsLabel = Instance.new("TextLabel")
+    InstructionsLabel.Name = "InstructionsLabel"
+    InstructionsLabel.Size = UDim2.new(0.85, 0, 0, 50)
+    InstructionsLabel.Position = UDim2.new(0.075, 0, 0.58, 0)
+    InstructionsLabel.BackgroundTransparency = 1
+    InstructionsLabel.Text = "Controles:
+WASD = Mover | Espaço = Subir | Shift = Descer"
+    InstructionsLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+    InstructionsLabel.TextSize = 13
+    InstructionsLabel.Font = Enum.Font.Gotham
+    InstructionsLabel.TextWrapped = true
+    InstructionsLabel.Parent = MainFrame
+    
+    return ScreenGui
+end
+
+local function Initialize()
+    DebugPrint("Initializing Fly Script...")
+    PasswordGui = CreatePasswordGUI()
+    Notify("🔐 Digite a senha para acessar!")
+    
+    LocalPlayer.CharacterAdded:Connect(function(newCharacter)
+        Character = newCharacter
+        Humanoid = Character:FindFirstChildOfClass("Humanoid")
+        RootPart = Character:FindFirstChild("HumanoidRootPart")
+        if IsFlyActive then
+            task.wait(1)
+            StartFly()
+        end
+    end)
+    
+    LocalPlayer:GetPropertyChangedSignal("Parent"):Connect(function()
+        if not LocalPlayer.Parent then
+            StopFly()
+            if PasswordGui then PasswordGui:Destroy() end
+            if MainGui then MainGui:Destroy() end
+        end
+    end)
+    
+    DebugPrint("Initialization complete")
+end
+
+Initialize()
